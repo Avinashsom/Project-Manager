@@ -19,10 +19,12 @@ const userRegisterValidator = () => {
             .withMessage("username in lower case")
             .isLength({ min: 3 })
             .withMessage("username must be at least 3 char"),
+        // no .trim() on passwords: login does not trim, so register must not either
         body("password")
-            .trim()
             .notEmpty()
-            .withMessage("password is required"),
+            .withMessage("password is required")
+            .isLength({ min: 8 })
+            .withMessage("password must be at least 8 characters"),
         body("fullname")
             .optional()
             .trim()
@@ -31,8 +33,11 @@ const userRegisterValidator = () => {
 
 const userLoginValidator = () => {
     return [
+        // the login controller requires email, so the validator now requires it too
         body("email")
-            .optional()
+            .trim()
+            .notEmpty()
+            .withMessage("email is required")
             .isEmail()
             .withMessage("email is invalid"),
         body("password")
@@ -49,6 +54,8 @@ const userChangeCurrentPasswordValidator = () => {
         body("newPassword")
             .notEmpty()
             .withMessage("New password is required")
+            .isLength({ min: 8 })
+            .withMessage("New password must be at least 8 characters")
     ]
 }
 
@@ -67,7 +74,37 @@ const userResetForgetPasswordValidator = () => {
         body("newPassword")
             .notEmpty()
             .withMessage("New password is required")
+            .isLength({ min: 8 })
+            .withMessage("New password must be at least 8 characters")
+    ]
+}
 
+// ---------- OTP email verification (NEW) ----------
+const userVerifyEmailValidator = () => {
+    return [
+        body("email")
+            .trim()
+            .notEmpty()
+            .withMessage("email is required")
+            .isEmail()
+            .withMessage("email is invalid"),
+        body("otp")
+            .trim()
+            .notEmpty()
+            .withMessage("Verification code is required")
+            .matches(/^\d{6}$/)
+            .withMessage("Verification code must be exactly 6 digits"),
+    ]
+}
+
+const userResendEmailVerificationValidator = () => {
+    return [
+        body("email")
+            .trim()
+            .notEmpty()
+            .withMessage("email is required")
+            .isEmail()
+            .withMessage("email is invalid"),
     ]
 }
 
@@ -266,6 +303,8 @@ export {
     userChangeCurrentPasswordValidator,
     userForgetPasswordValidator,
     userResetForgetPasswordValidator,
+    userVerifyEmailValidator,
+    userResendEmailVerificationValidator,
     createProjectValidator,
     projectIdParamValidator,
     updateProjectValidator,
