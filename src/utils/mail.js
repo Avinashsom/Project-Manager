@@ -1,88 +1,115 @@
-import { text } from "express";
 import Mailgen from "mailgen";
-import nodemailer from "nodemailer"
+import nodemailer from "nodemailer";
 
-//it can putting the branding on mailgen 
+// Created lazily (on first use) so that process.env is already loaded by dotenv.
+// Creating these at import time crashes when dotenv.config() runs after imports.
+let transporter = null;
+let mailGenerator = null;
+
+const usingGmailOAuth = () =>
+    Boolean(
+        process.env.GOOGLE_CLIENT_ID &&
+        process.env.GOOGLE_CLIENT_SECRET &&
+        process.env.GOOGLE_REFRESH_TOKEN &&
+        process.env.GOOGLE_USER
+    );
+
+const getTransporter = () => {
+    if (transporter) return transporter;
+
+    if (usingGmailOAuth()) {
+        // Gmail via OAuth2: Nodemailer fetches fresh access tokens automatically
+        transporter = nodemailer.createTransport({
+            service: "gmail",
+            auth: {
+                type: "OAuth2",
+                user: process.env.GOOGLE_USER,
+                clientId: process.env.GOOGLE_CLIENT_ID,
+                clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+                refreshToken: process.env.GOOGLE_REFRESH_TOKEN,
+            },
+        });
+    } else {
+        // Plain SMTP fallback (Mailtrap sandbox, Brevo, etc.)
+        const port = Number(process.env.SMTP_PORT) || 587;
+        transporter = nodemailer.createTransport({
+            host: process.env.SMTP_HOST,
+            port,
+            secure: port === 465,
+            auth: {
+                user: process.env.SMTP_USER,
+                pass: process.env.SMTP_PASS,
+            },
+        });
+    }
+    return transporter;
+};
+
+const getMailGenerator = () => {
+    if (!mailGenerator) {
+        mailGenerator = new Mailgen({
+            theme: "default",
+            product: {
+                name: "Task Manager",
+                link: process.env.FRONTEND_URL || "http://localhost:5173",
+            },
+        });
+    }
+    return mailGenerator;
+};
+
+// With Gmail the sender must be the authenticated Gmail account itself
+const getFromAddress = () =>
+    usingGmailOAuth()
+        ? `Task Manager <${process.env.GOOGLE_USER}>`
+        : process.env.MAIL_FROM;
+
+// Throws on failure so the controller can handle it (no silent swallowing)
 const sendEmail = async (options) => {
-    const mailGenerator = new Mailgen({
-        theme: "default",
-        product: {
-            name: "Task Manager",
-            link: "https://taskmanagerlink.com"
-        }
-    })
+    const generator = getMailGenerator();
 
-    const emailTextual = mailGenerator.generatePlaintext(options.mailgenContent) //generatePlaintext -> it can generate mail for user who doesn't support HTML
-
-    const emailHtml = mailGenerator.generate(options.mailgenContent) //generate -> it can generate mail for user who support HTML
-
-    //it can send the mail -> nodemailer
-    const transporter = nodemailer.createTransport({
-        host:process.env.MAILTRAP_SMTP_HOST,
-        port:process.env.MAILTRAP_SMTP_PORT,
-        auth: {
-            user:process.env.MAILTRAP_SMTP_USER,
-            pass:process.env.MAILTRAP_SMTP_PASS
-        }
-    })
-
-    const mail = {
-        from: "mail.taskmanager.com",
+    await getTransporter().sendMail({
+        from: getFromAddress(),
         to: options.email,
         subject: options.subject,
-        text: emailTextual,
-        html: emailHtml //if browser support html, it send automatically
-    }
+        text: generator.generatePlaintext(options.mailgenContent), // for clients without HTML
+        html: generator.generate(options.mailgenContent),
+    });
+};
 
-    try {
-        await transporter.sendMail(mail)
-    } catch (error) {
-        console.error("email send error , mailtrap auth provide ")
-        console.error("Error : ", error)
-    }
-}
-
-
-
-
-const emailVerificationMailgenContent = (username, verficationUrl) => {
+const emailVerificationOtpMailgenContent = (username, otp, expiresInMinutes) => {
     return {
         body: {
             name: username,
-            intro: "welcome to our app! we are exicted to yoou on board",
-            action: {
-                instructions: "To verify your email, click on following button",
-                button: {
-                    color: "#18ae59",
-                    text: "verify your email",
-                    link: verficationUrl
-                },
+            intro: "Welcome to Task Manager! Use the code below to verify your email.",
+            table: {
+                data: [{ "Verification code": `${otp}` }],
             },
-            outro: "Need help, just reply to this email",
-        }
-    }
-}
+            outro: `This code expires in ${expiresInMinutes} minutes. If you didn't create an account, you can ignore this email.`,
+        },
+    };
+};
 
-const forgetPasswordMailgenContent = (username, passwordResetUrl) => {
+const forgotPasswordMailgenContent = (username, passwordResetUrl) => {
     return {
         body: {
             name: username,
-            intro: "we got a reqest to reset password",
+            intro: "We received a request to reset your password.",
             action: {
-                instructions: "To reset your email, click on following button",
+                instructions: "To reset your password, click the button below.",
                 button: {
                     color: "#0d6533",
-                    text: "reset password",
-                    link: passwordResetUrl
+                    text: "Reset password",
+                    link: passwordResetUrl,
                 },
             },
-            outro: "Need help, just reply to this email",
-        }
+            outro: "If you didn't request this, you can ignore this email.",
+        },
     };
 };
 
 export {
-    emailVerificationMailgenContent,
-    forgetPasswordMailgenContent,
-    sendEmail
-}
+    sendEmail,
+    emailVerificationOtpMailgenContent,
+    forgotPasswordMailgenContent,
+};
