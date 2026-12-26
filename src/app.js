@@ -1,6 +1,8 @@
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import { notFoundHandler, errorHandler } from "./middlewares/error.middleware.js";
+
 
 
 const app = express();
@@ -34,6 +36,11 @@ app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/projects", projectRouter);
 app.use("/api/v1/tasks", taskRouter);
 app.use("/api/v1/notes", noteRouter);
+
+
+
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 
 app.get("/", (req, res) => {
