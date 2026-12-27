@@ -38,14 +38,14 @@ app.use("/api/v1/tasks", taskRouter);
 app.use("/api/v1/notes", noteRouter);
 
 
+app.get("/", (req, res) => {
+  res.send('Hello World!')
+});
 
 app.use(notFoundHandler);
 app.use(errorHandler);
 
 
-app.get("/", (req, res) => {
-  res.send('Hello World!')
-});
 
 
 export default app;
