@@ -1,115 +1,77 @@
 import Mailgen from "mailgen";
-import nodemailer from "nodemailer";
+import MailComposer from "nodemailer/lib/mail-composer/index.js";
 
-// Created lazily (on first use) so that process.env is already loaded by dotenv.
-// Creating these at import time crashes when dotenv.config() runs after imports.
-let transporter = null;
-let mailGenerator = null;
+const getMailGenerator = () =>
+    new Mailgen({
+        theme: "default",
+        product: {
+            name: "Task Manager",
+            link: process.env.FRONTEND_URL || "http://localhost:5173",
+        },
+    });
 
-const usingGmailOAuth = () =>
-    Boolean(
-        process.env.GOOGLE_CLIENT_ID &&
-        process.env.GOOGLE_CLIENT_SECRET &&
-        process.env.GOOGLE_REFRESH_TOKEN &&
-        process.env.GOOGLE_USER
-    );
-
-const getTransporter = () => {
-    if (transporter) return transporter;
-
-    if (usingGmailOAuth()) {
-        // Gmail via OAuth2: Nodemailer fetches fresh access tokens automatically
-        transporter = nodemailer.createTransport({
-            service: "gmail",
-            auth: {
-                type: "OAuth2",
-                user: process.env.GOOGLE_USER,
-                clientId: process.env.GOOGLE_CLIENT_ID,
-                clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-                refreshToken: process.env.GOOGLE_REFRESH_TOKEN,
-            },
-        });
-    } else {
-        // Plain SMTP fallback (Mailtrap sandbox, Brevo, etc.)
-        const port = Number(process.env.SMTP_PORT) || 587;
-        transporter = nodemailer.createTransport({
-            host: process.env.SMTP_HOST,
-            port,
-            secure: port === 465,
-            auth: {
-                user: process.env.SMTP_USER,
-                pass: process.env.SMTP_PASS,
-            },
-        });
-    }
-    return transporter;
+const getAccessToken = async () => {
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        body: new URLSearchParams({
+            client_id: process.env.GOOGLE_CLIENT_ID,
+            client_secret: process.env.GOOGLE_CLIENT_SECRET,
+            refresh_token: process.env.GOOGLE_REFRESH_TOKEN,
+            grant_type: "refresh_token",
+        }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(`Google token error: ${JSON.stringify(data)}`);
+    return data.access_token;
 };
 
-const getMailGenerator = () => {
-    if (!mailGenerator) {
-        mailGenerator = new Mailgen({
-            theme: "default",
-            product: {
-                name: "Task Manager",
-                link: process.env.FRONTEND_URL || "http://localhost:5173",
-            },
-        });
-    }
-    return mailGenerator;
-};
-
-// With Gmail the sender must be the authenticated Gmail account itself
-const getFromAddress = () =>
-    usingGmailOAuth()
-        ? `Task Manager <${process.env.GOOGLE_USER}>`
-        : process.env.MAIL_FROM;
-
-// Throws on failure so the controller can handle it (no silent swallowing)
+// Sends over HTTPS (Gmail API), not SMTP
 const sendEmail = async (options) => {
     const generator = getMailGenerator();
 
-    await getTransporter().sendMail({
-        from: getFromAddress(),
+    const message = await new MailComposer({
+        from: `Task Manager <${process.env.GOOGLE_USER}>`,
         to: options.email,
         subject: options.subject,
-        text: generator.generatePlaintext(options.mailgenContent), // for clients without HTML
+        text: generator.generatePlaintext(options.mailgenContent),
         html: generator.generate(options.mailgenContent),
-    });
-};
+    })
+        .compile()
+        .build();
 
-const emailVerificationOtpMailgenContent = (username, otp, expiresInMinutes) => {
-    return {
-        body: {
-            name: username,
-            intro: "Welcome to Task Manager! Use the code below to verify your email.",
-            table: {
-                data: [{ "Verification code": `${otp}` }],
+    const res = await fetch(
+        "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${await getAccessToken()}`,
+                "Content-Type": "application/json",
             },
-            outro: `This code expires in ${expiresInMinutes} minutes. If you didn't create an account, you can ignore this email.`,
-        },
-    };
+            body: JSON.stringify({ raw: message.toString("base64url") }),
+        }
+    );
+    if (!res.ok) throw new Error(`Gmail API error: ${await res.text()}`);
 };
 
-const forgotPasswordMailgenContent = (username, passwordResetUrl) => {
-    return {
-        body: {
-            name: username,
-            intro: "We received a request to reset your password.",
-            action: {
-                instructions: "To reset your password, click the button below.",
-                button: {
-                    color: "#0d6533",
-                    text: "Reset password",
-                    link: passwordResetUrl,
-                },
-            },
-            outro: "If you didn't request this, you can ignore this email.",
-        },
-    };
-};
+const emailVerificationOtpMailgenContent = (username, otp, expiresInMinutes) => ({
+    body: {
+        name: username,
+        intro: "Welcome to Task Manager! Use the code below to verify your email.",
+        table: { data: [{ "Verification code": `${otp}` }] },
+        outro: `This code expires in ${expiresInMinutes} minutes. If you didn't create an account, you can ignore this email.`,
+    },
+});
 
-export {
-    sendEmail,
-    emailVerificationOtpMailgenContent,
-    forgotPasswordMailgenContent,
-};
+const forgotPasswordMailgenContent = (username, passwordResetUrl) => ({
+    body: {
+        name: username,
+        intro: "We received a request to reset your password.",
+        action: {
+            instructions: "To reset your password, click the button below.",
+            button: { color: "#0d6533", text: "Reset password", link: passwordResetUrl },
+        },
+        outro: "If you didn't request this, you can ignore this email.",
+    },
+});
+
+export { sendEmail, emailVerificationOtpMailgenContent, forgotPasswordMailgenContent };
