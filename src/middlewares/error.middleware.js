@@ -56,7 +56,7 @@ export const errorHandler = (err, req, res, next) => {
     // Do not leak internal details for unexpected server errors in production
     if (statusCode >= 500) {
         console.error(err);
-        if (process.env.NODE_ENV === "production") {
+        if (process.env.NODE_ENV === "production" && !(err instanceof ApiError)) {
             message = "Something went wrong on our side. Please try again later.";
             errors = [];
         }
