@@ -1,5 +1,7 @@
 import Mailgen from "mailgen";
 import nodemailer from "nodemailer";
+import { resolve4 } from "node:dns/promises";
+import { isIP } from "node:net";
 
 let mailGenerator;
 let transporter;
@@ -18,7 +20,7 @@ const getMailGenerator = () => {
     return mailGenerator;
 };
 
-const getTransporter = () => {
+const getTransporter = async () => {
     if (transporter) return transporter;
 
     const requiredVariables = ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"];
@@ -31,9 +33,17 @@ const getTransporter = () => {
     }
 
     const port = Number(process.env.SMTP_PORT || 587);
+    const smtpHost = process.env.SMTP_HOST;
+    const addresses = isIP(smtpHost) ? [smtpHost] : await resolve4(smtpHost);
+    const ipv4Host = addresses[0];
+
+    if (!ipv4Host) {
+        throw new Error(`No IPv4 address found for SMTP_HOST: ${smtpHost}`);
+    }
 
     transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
+        host: ipv4Host,
+        servername: isIP(smtpHost) ? undefined : smtpHost,
         port,
         secure: port === 465,
         auth: {
@@ -47,8 +57,9 @@ const getTransporter = () => {
 
 const sendEmail = async (options) => {
     const generator = getMailGenerator();
+    const smtpTransporter = await getTransporter();
 
-    await getTransporter().sendMail({
+    await smtpTransporter.sendMail({
         from: process.env.MAIL_FROM || process.env.SMTP_USER,
         to: options.email,
         subject: options.subject,
