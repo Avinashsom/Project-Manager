@@ -99,6 +99,7 @@ const registerUser = asyncHandler(async (req, res) => {
     });
 
     const otp = setOtpOnUser(user);
+    if (process.env.NODE_ENV !== "production") console.log(`[DEV] OTP for ${user.email}: ${otp}`);
     await user.save();
 
     // If the email cannot be sent, remove the account so the user is not
@@ -289,6 +290,7 @@ const resendEmailVerification = asyncHandler(async (req, res) => {
     }
 
     const otp = setOtpOnUser(user);
+    if (process.env.NODE_ENV !== "production") console.log(`[DEV] OTP for ${user.email}: ${otp}`);
     await user.save({ validateBeforeSave: false });
 
     try {
