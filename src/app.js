@@ -7,6 +7,8 @@ import { notFoundHandler, errorHandler } from "./middlewares/error.middleware.js
 
 const app = express();
 
+app.set("trust proxy", 1);
+
 //basic configuration
 app.use(express.json({ limit: "16kb" })); //support json data anyone send json data to the server
 app.use(express.urlencoded({ extended: true , limit: "16kb" })); //support form data anyone send form url data to the server
